@@ -3,9 +3,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from . import db
+from .analyses import router as analyses_router
 from .config import get_settings
 
 app = FastAPI(title="Team Contrib Referee", version="0.1.0")
+app.include_router(analyses_router)
 
 app.add_middleware(
     CORSMiddleware,

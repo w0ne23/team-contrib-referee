@@ -22,18 +22,31 @@ GitHub 활동 기반 팀플 기여도 판정 웹앱
 ├── backend/
 │   ├── app/
 │   │   ├── main.py       # FastAPI 앱, /api/health
+│   │   ├── analyses.py   # 분석 생성·진행률·주간 데이터 API
+│   │   ├── github.py     # GitHub API 클라이언트 (ETag 캐시)
+│   │   ├── worker.py     # 수집 워커 (MySQL 테이블 작업 큐)
 │   │   ├── config.py     # 환경변수 설정 (.env)
 │   │   └── db.py         # DB 연결
 │   └── requirements.txt
+├── frontend/
+│   └── src/              # React 화면, Chart.js 주간 활동 차트
 ├── db/
 │   └── schema.sql        # 전체 테이블 정의
 ├── docker-compose.yml    # 로컬 개발용 MySQL
 └── .env.example          # 환경변수 예시
 ```
 
+## 동작 방식
+
+1. 사용자가 레포 주소를 넣으면 API가 레포 존재 여부를 확인하고, 분석(공유 링크)과 수집 작업을 만든다.
+2. 워커가 `sync_jobs` 테이블에서 작업을 `SELECT … FOR UPDATE SKIP LOCKED`로 집어 GitHub에서 데이터를 가져온다.
+   GitHub가 통계를 계산 중(202)이거나 호출 한도에 걸리면 시간을 미뤄 다시 대기열에 넣는다.
+3. 화면은 1.5초마다 진행률을 확인하다가, 수집이 끝나면 팀원별 주간 활동 차트와 합계 표를 보여 준다.
+4. 같은 레포를 10분 안에 다시 분석하면 GitHub를 호출하지 않고 저장된 데이터를 쓴다.
+
 ## 로컬 실행
 
-필요한 것: Python 3.12, Docker
+필요한 것: Python 3.12, Node.js 20 이상, Docker
 
 ```bash
 # 1. 환경변수 파일 만들기 (GITHUB_TOKEN은 선택)
@@ -46,9 +59,18 @@ docker compose up -d
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
 
-# 4. API 서버 실행
+# 4. API 서버 실행 (터미널 1)
 cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
+
+# 5. 수집 워커 실행 (터미널 2)
+cd backend && ../.venv/bin/python -m app.worker
+
+# 6. 프론트엔드 실행 (터미널 3) → http://localhost:5173
+cd frontend && npm install && npm run dev
 ```
+
+> `GITHUB_TOKEN`이 비어 있으면 GitHub API를 시간당 60회까지만 쓸 수 있습니다.
+> 분석 한 번에 2회 정도 쓰므로 개발에는 충분하지만, 배포 전에는 토큰을 넣어 두세요.
 
 동작 확인:
 
