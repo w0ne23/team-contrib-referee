@@ -1,0 +1,21 @@
+# 로컬 개발용 MySQL. 배포 환경에서는 RDS를 사용합니다.
+# 포트 3307: 로컬에 설치된 MySQL(3306)과 겹치지 않도록.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: referee-mysql
+    environment:
+      MYSQL_DATABASE: referee
+      MYSQL_USER: referee
+      MYSQL_PASSWORD: referee
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./.mysql-data:/var/lib/mysql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
