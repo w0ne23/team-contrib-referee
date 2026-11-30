@@ -1,0 +1,24 @@
+[Unit]
+Description=Team Contrib Referee - API (FastAPI)
+Requires=referee-env.service
+After=referee-env.service network-online.target
+
+[Service]
+User=referee
+Group=referee
+WorkingDirectory=/opt/team-contrib-referee/backend
+EnvironmentFile=/etc/team-contrib-referee/env
+ExecStart=/opt/team-contrib-referee/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 --port 8000 --workers 2 \
+    --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+
+# 최소 권한
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -6,7 +6,7 @@ from sqlalchemy.engine import Connection
 from .config import get_settings
 
 engine = create_engine(
-    get_settings().database_url,
+    get_settings().sqlalchemy_url,
     pool_pre_ping=True,   # RDS가 유휴 연결을 끊어도 자동 재연결
     pool_recycle=1800,
     # MySQL 기본값(REPEATABLE READ)은 트랜잭션 첫 조회 시점의 스냅샷만 보여 준다.

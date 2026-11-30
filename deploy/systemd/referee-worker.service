@@ -1,0 +1,24 @@
+[Unit]
+Description=Team Contrib Referee - GitHub collector worker
+Requires=referee-env.service
+After=referee-env.service network-online.target
+
+[Service]
+User=referee
+Group=referee
+WorkingDirectory=/opt/team-contrib-referee/backend
+EnvironmentFile=/etc/team-contrib-referee/env
+ExecStart=/opt/team-contrib-referee/.venv/bin/python -m app.worker
+Restart=always
+RestartSec=5
+# 워커는 SIGTERM을 받으면 지금 작업을 끝내고 종료한다
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
