@@ -25,6 +25,10 @@ aws ssm get-parameters-by-path --region "$REGION" --path "$PREFIX/" --with-decry
 while IFS=$'\t' read -r name value; do
     key="${name##*/}"
     # 이 파일은 systemd(EnvironmentFile)와 bash(source)가 모두 읽는다. 둘이 다르게 해석하는 문자는 받지 않는다.
+    if LC_ALL=C grep -q '[^ -~]' <<< "$value"; then
+        echo "오류: $name 값에 한글 등 영문이 아닌 문자가 있습니다. 설명 문구가 아니라 실제 값을 넣었는지 확인하세요." >&2
+        exit 1
+    fi
     if [[ "$value" == *[\$\"\\\`]* ]]; then
         echo "오류: $name 값에 \$ \" \\ \` 문자는 쓸 수 없습니다. 영문·숫자 위주로 바꿔 주세요." >&2
         exit 1

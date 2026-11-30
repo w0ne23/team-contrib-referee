@@ -33,6 +33,10 @@ export default function App() {
       <main>
         {slug ? <AnalysisPage key={slug} slug={slug} /> : <Home onCreated={go} />}
       </main>
+      <footer className="footer">
+        <span>Team Contrib Referee · GitHub 활동 기반 팀플 기여도 판정</span>
+        <a href="https://github.com/w0ne23/team-contrib-referee" target="_blank" rel="noreferrer">소스 코드</a>
+      </footer>
     </div>
   )
 }

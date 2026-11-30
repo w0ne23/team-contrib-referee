@@ -29,6 +29,9 @@ export const mergeContributors = (slug, sourceId, targetId) =>
     body: JSON.stringify({ source_id: sourceId, target_id: targetId }),
   })
 
+export const deleteContributor = (slug, id) =>
+  request(`/api/analyses/${slug}/contributors/${id}`, { method: 'DELETE' })
+
 export const renameContributor = (slug, id, displayName) =>
   request(`/api/analyses/${slug}/contributors/${id}`, {
     method: 'PATCH',

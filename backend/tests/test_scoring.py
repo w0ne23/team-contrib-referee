@@ -151,3 +151,12 @@ def test_active_weeks_never_exceed_total_weeks():
     r = compute([m, member(2, commit_dates=[start], code_lines=10)], DEFAULT_WEIGHTS, start, end)
     assert r["total_weeks"] == 2
     assert all(x.values["consistency"] <= r["total_weeks"] for x in r["members"])
+
+
+def test_no_deadline_rush_for_short_period():
+    # 실제 레포에서 발견: 7일짜리 과제에서 마지막 3일 커밋이 몰리는 건 정상이라 경고하지 않는다
+    start, end = date(2026, 5, 27), date(2026, 6, 2)
+    rush = [end - timedelta(days=i % 2) for i in range(6)]
+    r = by_id(compute([member(1, commit_dates=rush, code_lines=10), member(2, commit_dates=[start], code_lines=10)],
+                      DEFAULT_WEIGHTS, start, end))
+    assert "DEADLINE_RUSH" not in r[1].flags

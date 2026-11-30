@@ -140,11 +140,10 @@ cd backend && ../.venv/bin/pytest
 
 ## 배포
 
-AWS 콘솔에서 따라 하는 단계별 가이드: **[deploy/DEPLOY.md](deploy/DEPLOY.md)**
+AWS 서울 리전에 VPC `10.10.0.0/16`, ALB, EC2 3대(웹 2, 워커 1), RDS MySQL로 배포합니다.
 
 ```
 deploy/
-├── DEPLOY.md               # 콘솔 작업 순서, 정리 방법, 문제 해결
 ├── user-data/web.sh        # 웹 EC2 사용자 데이터 (첫 부팅 시 자동 설치)
 ├── user-data/worker.sh     # 워커 EC2 사용자 데이터
 ├── scripts/install.sh      # 패키지·빌드·Nginx·systemd 설치 (다시 실행해도 안전)

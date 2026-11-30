@@ -134,6 +134,22 @@ def merge_contributors(conn: Connection, analysis_id: int, source_id: int, targe
     conn.execute(text("DELETE FROM contributors WHERE id = :s"), {"s": source_id})
 
 
+def delete_contributor(conn: Connection, analysis_id: int, contributor_id: int) -> None:
+    """팀원을 이 분석에서 뺀다. 그 팀원의 별칭은 어느 팀원에도 속하지 않게 되어 점수·차트·표에서 모두 제외된다.
+    수집한 GitHub 데이터는 그대로라서 '세팅 초기화'(build_contributors)로 되돌릴 수 있다."""
+    count = conn.execute(
+        text("SELECT COUNT(*) FROM contributors WHERE analysis_id = :a"), {"a": analysis_id}
+    ).scalar_one()
+    exists = conn.execute(
+        text("SELECT 1 FROM contributors WHERE id = :c AND analysis_id = :a"), {"c": contributor_id, "a": analysis_id}
+    ).first()
+    if not exists:
+        raise ValueError("이 분석의 팀원이 아닙니다.")
+    if count <= 1:
+        raise ValueError("마지막 남은 팀원은 삭제할 수 없습니다.")
+    conn.execute(text("DELETE FROM contributors WHERE id = :c"), {"c": contributor_id})
+
+
 def rename_contributor(conn: Connection, analysis_id: int, contributor_id: int, name: str) -> None:
     conn.execute(
         text("UPDATE contributors SET display_name = :n WHERE id = :c AND analysis_id = :a"),

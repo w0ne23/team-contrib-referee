@@ -38,6 +38,7 @@ SOLO_SHARE = 0.7            # 한 사람의 코드 몫이 70% 이상
 RUSH_DAYS = 3               # 마감(기간 끝) 직전 3일
 RUSH_SHARE = 0.5            # 그 사람 커밋의 50% 이상이 마감 직전
 RUSH_MIN_COMMITS = 4
+RUSH_MIN_PERIOD_DAYS = 14   # 일주일짜리 과제는 마지막 3일에 몰리는 게 자연스러우므로 판단하지 않음
 INACTIVE_SHARE = 0.2        # 활동한 주가 전체의 20% 미만
 
 
@@ -136,7 +137,7 @@ def compute(members: list[MemberInput], weights: dict, start: date, end: date) -
             flags.append("UNLINKED_EMAIL")
         if n >= 2 and team["code"] > 0 and shares["code"] >= SOLO_SHARE:
             flags.append("SOLO_HEAVY")
-        if len(m.commit_dates) >= RUSH_MIN_COMMITS and total_weeks >= 2:
+        if len(m.commit_dates) >= RUSH_MIN_COMMITS and (end - start).days + 1 >= RUSH_MIN_PERIOD_DAYS:
             rush_from = end - timedelta(days=RUSH_DAYS - 1)
             rushed = sum(1 for d in m.commit_dates if d >= rush_from)
             if rushed / len(m.commit_dates) >= RUSH_SHARE:

@@ -72,7 +72,8 @@ else
     cp deploy/systemd/referee-worker.service /etc/systemd/system/
 fi
 systemctl daemon-reload
-systemctl enable --now referee-env.service
+systemctl enable referee-env.service
+systemctl restart referee-env.service   # 다시 실행할 때도 Parameter Store 값을 새로 읽는다
 
 if [[ "$ROLE" == "web" ]]; then
     # 스키마 적용 (CREATE TABLE IF NOT EXISTS라 웹 서버 두 대가 각각 실행해도 안전)
