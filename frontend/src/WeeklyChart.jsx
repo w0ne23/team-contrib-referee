@@ -1,22 +1,11 @@
-import { useEffect, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
 import {
   Chart as ChartJS, BarElement, CategoryScale, LinearScale, Tooltip, Legend,
 } from 'chart.js'
 import { CHROME } from './palette.js'
+import { useScheme } from './useScheme.js'
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend)
-
-function useScheme() {
-  const q = window.matchMedia('(prefers-color-scheme: dark)')
-  const [dark, setDark] = useState(q.matches)
-  useEffect(() => {
-    const on = (e) => setDark(e.matches)
-    q.addEventListener('change', on)
-    return () => q.removeEventListener('change', on)
-  }, [q])
-  return dark ? 'dark' : 'light'
-}
 
 // 1년 안쪽이면 "3/10", 1년을 넘으면 연도가 필요하므로 "'24.3"
 const fmtWeek = (iso, long) => {

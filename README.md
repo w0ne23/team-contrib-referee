@@ -27,9 +27,14 @@ GitHub 활동 기반 팀플 기여도 판정 웹앱
 │   │   ├── worker.py     # 수집 워커 (MySQL 테이블 작업 큐)
 │   │   ├── collectors.py # 수집 단계별 구현 (6단계 파이프라인)
 │   │   ├── people.py     # 팀원 별칭 자동 묶기·합치기
+│   │   ├── scoring.py    # 기여도 점수 계산 (순수 함수)
 │   │   ├── config.py     # 환경변수 설정 (.env)
 │   │   └── db.py         # DB 연결
-│   └── requirements.txt
+│   ├── tests/            # 점수 계산 단위 테스트 (pytest)
+│   ├── scripts/
+│   │   └── seed_demo.py  # 4인 팀 데모 데이터 생성
+│   ├── requirements.txt
+│   └── requirements-dev.txt
 ├── frontend/
 │   └── src/              # React 화면, Chart.js 주간 활동 차트
 ├── db/
@@ -58,6 +63,29 @@ GitHub 활동 기반 팀플 기여도 판정 웹앱
    noreply 이메일 → 같은 이메일 → 같은 이름 순서로 GitHub 계정에 붙이고, 남는 것은 화면에서 직접 합칠 수 있다.
 4. 화면은 1.5초마다 진행률을 확인한다. 1단계가 끝나면 주간 차트를 먼저 보여 주고, 전체가 끝나면 활동 요약과 팀원 묶기를 보여 준다.
 5. 같은 레포를 10분 안에 다시 분석하면 GitHub를 호출하지 않고 저장된 데이터를 쓴다.
+
+## 기여도 점수
+
+점수는 **팀 평균 = 100**이 되도록 맞춥니다. 모두 똑같이 기여하면 전원 100점, 두 배 기여하면 200점입니다.
+
+```
+점수 = 팀원 수 × 100 × Σ(가중치 × 그 지표에서 내 몫) / Σ(가중치)
+```
+
+| 지표 | 계산 | 기본 가중치 |
+|---|---|---|
+| 코드 | 제외 파일을 뺀 변경 줄(추가+삭제). 커밋 하나는 최대 500줄까지만 인정 | 40 |
+| PR | 병합된 PR 수 | 20 |
+| 리뷰 | 남의 PR에 남긴 리뷰 + 코드 코멘트 × 0.5 | 15 |
+| 꾸준함 | 커밋이 있는 주의 수 | 15 |
+| 이슈 | 연 이슈 + 닫은 이슈 | 10 |
+
+- 병합 커밋은 세지 않고, `package-lock.json`, `dist/**`, 이미지 등은 기본으로 코드 줄 수에서 뺍니다.
+- 팀 전체가 0인 지표(예: PR을 쓰지 않는 팀)는 가중치에서 빼고 나머지로 계산합니다.
+- 가중치, 분석 기간, 제외 파일은 화면의 **기준 설정**에서 바꿀 수 있습니다.
+- 점수와 함께 확인할 점을 표시합니다: 마감 직전 몰아치기, 코드 쏠림(70% 이상), 활동 적음(활동 주 20% 미만), 이메일 커밋 포함.
+
+결과는 참고 지표이며 최종 판단은 팀이 합니다.
 
 ## 로컬 실행
 
@@ -96,6 +124,17 @@ curl localhost:8000/api/health
 ```
 
 API 문서는 서버 실행 후 http://localhost:8000/docs 에서 볼 수 있습니다.
+
+### 데모 데이터와 테스트
+
+```bash
+# 4인 팀 데모 분석 만들기 (GitHub 호출 없음) → http://localhost:5173/r/demoteam01
+cd backend && ../.venv/bin/python -m scripts.seed_demo
+
+# 점수 계산 단위 테스트
+.venv/bin/pip install -r backend/requirements-dev.txt
+cd backend && ../.venv/bin/pytest
+```
 
 > 스키마를 바꾼 뒤 DB를 처음부터 다시 만들려면 `docker compose down && rm -rf .mysql-data && docker compose up -d`
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getActivity, getAnalysis, getContributors, getWeekly } from './api.js'
+import { getActivity, getAnalysis, getContributors, getScore, getWeekly } from './api.js'
 import ActivityTable from './ActivityTable.jsx'
+import ScoreSection from './ScoreSection.jsx'
 import PeoplePanel from './PeoplePanel.jsx'
 import { MAX_SERIES, OTHER_LABEL, SERIES } from './palette.js'
 import WeeklyChart from './WeeklyChart.jsx'
@@ -43,6 +44,7 @@ export default function AnalysisPage({ slug }) {
   const [weekly, setWeekly] = useState(null)
   const [activity, setActivity] = useState(null)
   const [contributors, setContributors] = useState(null)
+  const [score, setScore] = useState(null)
   const [error, setError] = useState(null)
   const [metric, setMetric] = useState('commits')
   const [range, setRange] = useState('all')
@@ -50,7 +52,10 @@ export default function AnalysisPage({ slug }) {
 
   // 수집 완료 후(또는 팀원 묶기 변경 후) 차트·요약·팀원을 함께 다시 불러온다
   const loadResults = async () => {
-    const [w, act, c] = await Promise.all([getWeekly(slug), getActivity(slug), getContributors(slug)])
+    const [w, act, c, sc] = await Promise.all([
+      getWeekly(slug), getActivity(slug), getContributors(slug), getScore(slug),
+    ])
+    setScore(sc)
     setWeekly(w)
     setActivity(act)
     setContributors(c.contributors)
@@ -147,6 +152,9 @@ export default function AnalysisPage({ slug }) {
         <p className="error" role="alert">수집에 실패했습니다. {job?.error}</p>
       )}
 
+      {score && <ScoreSection slug={slug} score={score} onSettingsSaved={async () => setScore(await getScore(slug))} />}
+
+      {weekly && score && <h2 className="section-title section-gap">주간 활동</h2>}
       {weekly && !view && <p className="muted">이 레포에는 아직 커밋 기록이 없습니다.</p>}
 
       {view && (
