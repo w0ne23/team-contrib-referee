@@ -125,3 +125,29 @@ def test_unlinked_flag():
     r = by_id(compute([member(1, unlinked=True, code_lines=1), member(2, code_lines=1)], DEFAULT_WEIGHTS, START, END))
     assert "UNLINKED_EMAIL" in r[1].flags
     assert "UNLINKED_EMAIL" not in r[2].flags
+
+
+# ---------------------------------------------------------------- 주 수 (활동한 주와 같은 기준: 월요일 시작 달력 주)
+
+from app.scoring import week_count  # noqa: E402
+
+
+@pytest.mark.parametrize("start, end, weeks", [
+    (date(2026, 5, 27), date(2026, 6, 2), 2),    # 수~다음 주 화: 7일이지만 달력상 두 주
+    (date(2026, 6, 1), date(2026, 6, 7), 1),     # 월~일: 정확히 한 주
+    (date(2026, 6, 7), date(2026, 6, 8), 2),     # 일~월: 이틀이지만 두 주
+    (date(2026, 6, 3), date(2026, 6, 3), 1),     # 하루
+    (date(2026, 9, 1), date(2026, 12, 15), 16),  # 한 학기
+    (date(2026, 12, 28), date(2027, 1, 4), 2),   # 연도가 바뀌는 주
+])
+def test_week_count_uses_calendar_weeks(start, end, weeks):
+    assert week_count(start, end) == weeks
+
+
+def test_active_weeks_never_exceed_total_weeks():
+    # 실제 레포에서 발견: 5/27~6/2 기간에 두 주 모두 커밋 → 활동 2주 / 전체 1주로 나오던 문제
+    start, end = date(2026, 5, 27), date(2026, 6, 2)
+    m = member(1, commit_dates=[date(2026, 5, 28), date(2026, 6, 1)], code_lines=10)
+    r = compute([m, member(2, commit_dates=[start], code_lines=10)], DEFAULT_WEIGHTS, start, end)
+    assert r["total_weeks"] == 2
+    assert all(x.values["consistency"] <= r["total_weeks"] for x in r["members"])

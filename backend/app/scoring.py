@@ -86,7 +86,11 @@ class MemberScore:
 
 
 def week_count(start: date, end: date) -> int:
-    return max(1, ((end - start).days // 7) + 1)
+    """기간이 걸친 달력 주(월요일 시작)의 수. '활동한 주'와 같은 기준이어야
+    활동한 주가 전체 주보다 많아지는 일이 없다. 예) 수~다음 주 화는 7일이지만 2주."""
+    first_monday = start - timedelta(days=start.weekday())
+    last_monday = end - timedelta(days=end.weekday())
+    return max(1, (last_monday - first_monday).days // 7 + 1)
 
 
 def normalize_weights(weights: dict) -> dict[str, float]:
