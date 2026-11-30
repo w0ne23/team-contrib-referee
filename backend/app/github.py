@@ -118,3 +118,25 @@ def get_json(conn: Connection, path: str) -> Any:
     if r.headers.get("etag"):
         _cache_put(conn, url, r.headers["etag"], r.text)
     return r.json()
+
+
+PER_PAGE = 100
+
+
+def get_all(conn: Connection, path: str, max_pages: int = 30) -> list:
+    """목록 API를 100개씩 끝까지 넘겨 받는다. 한 페이지가 100개 미만이면 마지막 페이지."""
+    sep = "&" if "?" in path else "?"
+    items: list = []
+    for page in range(1, max_pages + 1):
+        chunk = get_json(conn, f"{path}{sep}per_page={PER_PAGE}&page={page}")
+        items.extend(chunk)
+        if len(chunk) < PER_PAGE:
+            break
+    return items
+
+
+def to_mysql_dt(value: str | None) -> str | None:
+    """'2026-10-11T15:24:55Z' → '2026-10-11 15:24:55' (UTC)"""
+    if not value:
+        return None
+    return value.replace("T", " ").rstrip("Z")[:19]

@@ -18,3 +18,22 @@ export const createAnalysis = (repoUrl) =>
 export const getAnalysis = (slug) => request(`/api/analyses/${slug}`)
 
 export const getWeekly = (slug) => request(`/api/analyses/${slug}/weekly`)
+
+export const getActivity = (slug) => request(`/api/analyses/${slug}/activity`)
+
+export const getContributors = (slug) => request(`/api/analyses/${slug}/contributors`)
+
+export const mergeContributors = (slug, sourceId, targetId) =>
+  request(`/api/analyses/${slug}/contributors/merge`, {
+    method: 'POST',
+    body: JSON.stringify({ source_id: sourceId, target_id: targetId }),
+  })
+
+export const renameContributor = (slug, id, displayName) =>
+  request(`/api/analyses/${slug}/contributors/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ display_name: displayName }),
+  })
+
+export const resetContributors = (slug) =>
+  request(`/api/analyses/${slug}/contributors/reset`, { method: 'POST' })
