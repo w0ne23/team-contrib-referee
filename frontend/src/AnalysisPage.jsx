@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getAnalysis, getWeekly } from './api.js'
+import { getActivity, getAnalysis, getContributors, getWeekly } from './api.js'
+import ActivityTable from './ActivityTable.jsx'
+import PeoplePanel from './PeoplePanel.jsx'
 import { MAX_SERIES, OTHER_LABEL, SERIES } from './palette.js'
 import WeeklyChart from './WeeklyChart.jsx'
 
@@ -39,25 +41,40 @@ function assignSeries(members) {
 export default function AnalysisPage({ slug }) {
   const [info, setInfo] = useState(null)
   const [weekly, setWeekly] = useState(null)
+  const [activity, setActivity] = useState(null)
+  const [contributors, setContributors] = useState(null)
   const [error, setError] = useState(null)
   const [metric, setMetric] = useState('commits')
   const [range, setRange] = useState('all')
   const [copied, setCopied] = useState(false)
 
-  // 수집이 끝날 때까지 상태를 폴링
+  // 수집 완료 후(또는 팀원 묶기 변경 후) 차트·요약·팀원을 함께 다시 불러온다
+  const loadResults = async () => {
+    const [w, act, c] = await Promise.all([getWeekly(slug), getActivity(slug), getContributors(slug)])
+    setWeekly(w)
+    setActivity(act)
+    setContributors(c.contributors)
+  }
+
+  // 수집이 끝날 때까지 상태를 폴링. 주간 통계 단계가 끝나면 차트를 먼저 보여 준다.
   useEffect(() => {
     let alive = true
     let timer
+    let previewLoaded = false
     const tick = async () => {
       try {
         const a = await getAnalysis(slug)
         if (!alive) return
         setInfo(a)
         if (a.status === 'pending') {
+          if (a.preview_ready && !previewLoaded) {
+            previewLoaded = true
+            const w = await getWeekly(slug)
+            if (alive) setWeekly(w)
+          }
           timer = setTimeout(tick, 1500)
         } else if (a.status === 'ready') {
-          const w = await getWeekly(slug)
-          if (alive) setWeekly(w)
+          await loadResults()
         }
       } catch (err) {
         if (alive) setError(err.message)
@@ -65,6 +82,7 @@ export default function AnalysisPage({ slug }) {
     }
     tick()
     return () => { alive = false; clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
   const series = useMemo(() => (weekly ? assignSeries(weekly.members) : []), [weekly])
@@ -115,8 +133,13 @@ export default function AnalysisPage({ slug }) {
 
       {info.status === 'pending' && (
         <div className="progress" role="status">
-          <p>GitHub에서 활동 기록을 가져오는 중입니다… {job?.error && <span className="muted">({job.error})</span>}</p>
-          <div className="bar"><div style={{ width: `${Math.max(5, job?.progress ?? 0)}%` }} /></div>
+          <p>
+            GitHub에서 활동 기록을 가져오는 중입니다
+            {job && <> · {job.stage_index}/{job.stage_count} 단계 <strong>{job.stage_label}</strong></>}
+            {job?.error && <span className="muted"> ({job.error})</span>}
+          </p>
+          <div className="bar"><div style={{ width: `${Math.max(5, job?.overall_progress ?? 0)}%` }} /></div>
+          {weekly && <p className="muted small">주간 통계를 먼저 보여 드립니다. 나머지 지표는 수집이 끝나면 나타납니다.</p>}
         </div>
       )}
 
@@ -163,7 +186,7 @@ export default function AnalysisPage({ slug }) {
                   <th scope="row">
                     <span className="swatch" style={{ '--c-light': r.color.light, '--c-dark': r.color.dark }} aria-hidden="true" />
                     {r.avatar_url && <img src={`${r.avatar_url}&s=48`} alt="" className="avatar" />}
-                    {r.isOther ? r.label : <a href={`https://github.com/${r.login}`} target="_blank" rel="noreferrer">{r.label}</a>}
+                    {r.label}
                   </th>
                   <td className="num">{r.totalCommits.toLocaleString()}</td>
                   <td className="num">{((r.totalCommits / view.teamCommits) * 100).toFixed(1)}%</td>
@@ -181,6 +204,9 @@ export default function AnalysisPage({ slug }) {
           </p>
         </>
       )}
+
+      {activity && <ActivityTable activity={activity} />}
+      {contributors && <PeoplePanel slug={slug} contributors={contributors} onChanged={loadResults} />}
     </section>
   )
 }

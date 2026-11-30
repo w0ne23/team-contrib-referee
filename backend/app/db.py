@@ -9,6 +9,9 @@ engine = create_engine(
     get_settings().database_url,
     pool_pre_ping=True,   # RDS가 유휴 연결을 끊어도 자동 재연결
     pool_recycle=1800,
+    # MySQL 기본값(REPEATABLE READ)은 트랜잭션 첫 조회 시점의 스냅샷만 보여 준다.
+    # 잠금을 기다린 뒤 다른 요청이 방금 커밋한 행을 봐야 하므로 READ COMMITTED를 쓴다.
+    isolation_level="READ COMMITTED",
 )
 
 
