@@ -1,0 +1,16 @@
+# SSM Parameter Store의 /team-contrib-referee/* 값을 /etc/team-contrib-referee/env로 받아 온다.
+# 부팅할 때마다 실행되므로, 파라미터를 바꾼 뒤 재부팅(또는 이 서비스 재시작)하면 반영된다.
+[Unit]
+Description=Team Contrib Referee - load secrets from SSM Parameter Store
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/team-contrib-referee/deploy/scripts/load-env.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

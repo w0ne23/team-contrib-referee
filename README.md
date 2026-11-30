@@ -138,7 +138,26 @@ cd backend && ../.venv/bin/pytest
 
 > 스키마를 바꾼 뒤 DB를 처음부터 다시 만들려면 `docker compose down && rm -rf .mysql-data && docker compose up -d`
 
-## 배포 구성 (예정)
+## 배포
+
+AWS 콘솔에서 따라 하는 단계별 가이드: **[deploy/DEPLOY.md](deploy/DEPLOY.md)**
+
+```
+deploy/
+├── DEPLOY.md               # 콘솔 작업 순서, 정리 방법, 문제 해결
+├── user-data/web.sh        # 웹 EC2 사용자 데이터 (첫 부팅 시 자동 설치)
+├── user-data/worker.sh     # 워커 EC2 사용자 데이터
+├── scripts/install.sh      # 패키지·빌드·Nginx·systemd 설치 (다시 실행해도 안전)
+├── scripts/load-env.sh     # SSM Parameter Store → /etc/team-contrib-referee/env
+├── scripts/update.sh       # 새 코드 반영
+├── nginx/nginx.conf        # 정적 파일 + /api 프록시 + SPA 새로고침 처리
+└── systemd/                # referee-env, referee-api, referee-worker 서비스
+```
+
+배포 환경에서는 `DATABASE_URL` 대신 `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`을 Parameter Store에 두고,
+서버가 부팅할 때 읽어 옵니다. 비밀값은 코드나 사용자 데이터에 들어가지 않습니다.
+
+### 배포 구성
 
 | 서브넷 | CIDR | 배치 |
 |---|---|---|
