@@ -1,32 +1,12 @@
 import { useEffect, useState } from 'react'
 import { getSettings, putSettings } from './api.js'
+import Flag from './Flag.jsx'
+import { METRIC_KEYS, METRIC_LABELS, metricColor } from './metrics.js'
 import ScoreChart from './ScoreChart.jsx'
-
-export const METRIC_LABELS = {
-  code: { label: '코드', hint: '제외 파일을 뺀 변경 줄 (커밋당 최대 500줄)' },
-  pr: { label: 'PR', hint: '병합된 PR 수' },
-  review: { label: '리뷰', hint: '남의 PR 리뷰 + 코드 코멘트 × 0.5' },
-  consistency: { label: '꾸준함', hint: '커밋이 있는 주의 수' },
-  issue: { label: '이슈', hint: '연 이슈 + 닫은 이슈' },
-}
-
-const FLAGS = {
-  DEADLINE_RUSH: { label: '마감 직전 몰아치기', desc: '커밋의 절반 이상이 기간 마지막 3일에 몰려 있음', level: 'warn' },
-  SOLO_HEAVY: { label: '코드 쏠림', desc: '팀 코드의 70% 이상을 혼자 작성', level: 'warn' },
-  INACTIVE: { label: '활동 적음', desc: '커밋이 있는 주가 전체의 20% 미만', level: 'warn' },
-  UNLINKED_EMAIL: { label: '이메일 커밋 포함', desc: 'GitHub 계정과 연결되지 않은 이메일 커밋을 묶었음. 팀원 묶기에서 확인하세요', level: 'info' },
-}
+import { useScheme } from './useScheme.js'
 
 const pct = (x) => `${(x * 100).toFixed(0)}%`
 
-function Flag({ code }) {
-  const f = FLAGS[code] ?? { label: code, desc: '', level: 'info' }
-  return (
-    <span className={`flag flag-${f.level}`} title={f.desc}>
-      <span aria-hidden="true">{f.level === 'warn' ? '⚠' : 'ℹ'}</span> {f.label}
-    </span>
-  )
-}
 
 function SettingsForm({ slug, onSaved }) {
   const [form, setForm] = useState(null)
@@ -120,7 +100,29 @@ function SettingsForm({ slug, onSaved }) {
   )
 }
 
+/** 일반 계산식 (설정한 가중치 기준). 활동이 없어 빠진 항목은 식 아래 안내 문구로 따로 알려 준다 */
+function Formula({ score }) {
+  const keys = METRIC_KEYS.filter((k) => (score.weights[k] ?? 0) > 0)
+  const total = keys.reduce((a, k) => a + score.weights[k], 0)
+  return (
+    <div className="formula">
+      <p className="formula-line">
+        <span>점수 = 팀원 수 × 100 × (</span>
+        {keys.map((k, i) => (
+          <span key={k} className="formula-term">
+            {i > 0 && ' + '}
+            {Math.round((score.weights[k] / total) * 100)}% × {METRIC_LABELS[k].label} 몫
+          </span>
+        ))}
+        <span>)</span>
+      </p>
+      <p className="formula-note">몫 = 내 활동량 ÷ 팀 전체 활동량 · 모두 똑같이 기여하면 전원 100점</p>
+    </div>
+  )
+}
+
 export default function ScoreSection({ slug, score, onSettingsSaved }) {
+  const scheme = useScheme()
   const [open, setOpen] = useState(false)
   const { members, period, weights_dropped: dropped, coverage } = score
   const hasScore = members.some((m) => m.score != null)
@@ -128,15 +130,12 @@ export default function ScoreSection({ slug, score, onSettingsSaved }) {
   return (
     <section className="block score-block">
       <div className="block-head">
-        <h2 className="section-title">기여도 점수</h2>
+        <h2 className="section-title">점수 계산 방식</h2>
         <button className="ghost small-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? '기준 설정 닫기' : '기준 설정'}
         </button>
       </div>
-      <p className="muted small">
-        {period.start} ~ {period.end} ({period.weeks}주){period.custom ? ' · 직접 지정한 기간' : ''} ·
-        팀 평균이 100점이 되도록 맞춘 점수입니다. 참고 지표이며 최종 판단은 팀이 합니다.
-      </p>
+      <Formula score={score} />
 
       {open && <SettingsForm slug={slug} onSaved={async () => { await onSettingsSaved(); setOpen(false) }} />}
 
@@ -144,7 +143,7 @@ export default function ScoreSection({ slug, score, onSettingsSaved }) {
         <p className="muted">이 기간에는 점수를 계산할 활동이 없습니다.</p>
       ) : (
         <>
-          <ScoreChart members={members} />
+          <ScoreChart score={score} />
           <div className="table-scroll">
             <table className="summary">
               <caption>지표별 팀 내 몫 (팀 전체를 100%로 봤을 때 각자의 비율)</caption>
@@ -154,6 +153,7 @@ export default function ScoreSection({ slug, score, onSettingsSaved }) {
                   <th scope="col" className="num">점수</th>
                   {Object.entries(METRIC_LABELS).map(([k, m]) => (
                     <th key={k} scope="col" className="num" title={m.hint}>
+                      <span className="swatch inline" style={{ background: metricColor(k, scheme) }} aria-hidden="true" />
                       {m.label}{dropped.includes(k) && <span className="muted"> (제외)</span>}
                     </th>
                   ))}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { mergeContributors, renameContributor, resetContributors } from './api.js'
+import { deleteContributor, mergeContributors, renameContributor, resetContributors } from './api.js'
 
 /**
  * 팀원 묶기: 한 사람이 여러 이메일·계정으로 커밋한 경우 하나로 합친다.
@@ -23,9 +23,27 @@ export default function PeoplePanel({ slug, contributors, onChanged }) {
     }
   }
 
-  const merge = (sourceId, targetId) => {
-    if (!targetId) return
-    run(() => mergeContributors(slug, sourceId, Number(targetId)))
+  const resetAll = () => {
+    const ok = window.confirm(
+      '팀원 묶기를 처음 상태로 되돌릴까요?\n\n삭제한 팀원이 다시 나타나고, 병합과 이름 변경도 모두 초기화됩니다.',
+    )
+    if (ok) run(() => resetContributors(slug))
+  }
+
+  // 메뉴 값: 'merge:<대상 id>' 또는 'delete'
+  const onAction = (c, e) => {
+    const value = e.target.value
+    e.target.value = ''   // 취소해도 메뉴가 '병합/삭제'로 돌아오게 (같은 항목을 다시 고를 수 있도록)
+    if (!value) return
+    if (value === 'delete') {
+      const ok = window.confirm(
+        `정말 삭제하시겠습니까?\n\n'${c.display_name}'의 활동이 점수·차트·표에서 모두 빠집니다.\n` +
+        `실수로 삭제했다면 '세팅 초기화'로 되돌릴 수 있습니다.`,
+      )
+      if (ok) run(() => deleteContributor(slug, c.id))
+      return
+    }
+    run(() => mergeContributors(slug, c.id, Number(value.split(':')[1])))
   }
 
   const saveName = (e) => {
@@ -39,12 +57,12 @@ export default function PeoplePanel({ slug, contributors, onChanged }) {
     <section className="block">
       <div className="block-head">
         <h2 className="chart-title">팀원 묶기</h2>
-        <button className="ghost small-btn" disabled={busy} onClick={() => run(() => resetContributors(slug))}>
-          자동으로 다시 묶기
+        <button className="ghost small-btn" disabled={busy} onClick={resetAll}>
+          세팅 초기화
         </button>
       </div>
       <p className="muted small">
-        한 사람이 여러 이메일이나 계정으로 커밋했다면 하나로 합쳐 주세요. 이름을 누르면 표시 이름을 바꿀 수 있습니다.
+        한 사람이 여러 계정으로 커밋했다면 병합하고, 팀원이 아닌 사람은 삭제하세요. 이름을 누르면 표시 이름을 바꿀 수 있습니다.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="people">
@@ -73,13 +91,16 @@ export default function PeoplePanel({ slug, contributors, onChanged }) {
                 <select
                   value=""
                   disabled={busy}
-                  onChange={(e) => merge(c.id, e.target.value)}
-                  aria-label={`${c.display_name}을(를) 다른 팀원과 합치기`}
+                  onChange={(e) => onAction(c, e)}
+                  aria-label={`${c.display_name} 병합 또는 삭제`}
                 >
-                  <option value="">다른 팀원과 합치기…</option>
-                  {contributors.filter((o) => o.id !== c.id).map((o) => (
-                    <option key={o.id} value={o.id}>→ {o.display_name}</option>
-                  ))}
+                  <option value="">병합/삭제</option>
+                  <optgroup label="다른 팀원에게 병합">
+                    {contributors.filter((o) => o.id !== c.id).map((o) => (
+                      <option key={o.id} value={`merge:${o.id}`}>→ {o.display_name}</option>
+                    ))}
+                  </optgroup>
+                  <option value="delete">삭제</option>
                 </select>
               )}
             </div>

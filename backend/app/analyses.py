@@ -242,6 +242,8 @@ def get_weekly(slug: str, conn: Connection = Depends(get_conn)):
 
     members: dict = {}
     for r in rows:
+        if to_contrib and r["identity_id"] not in to_contrib:
+            continue   # 삭제한 팀원
         key = to_contrib.get(r["identity_id"], f"i{r['identity_id']}")
         label = names[key]["display_name"] if key in names else r["github_login"]
         m = members.setdefault(key, {
@@ -285,6 +287,18 @@ def rename_contributor(slug: str, contributor_id: int, body: RenameBody, conn: C
     a = _get_analysis(conn, slug)
     _require_ready(conn, a)
     people.rename_contributor(conn, a["id"], contributor_id, body.display_name)
+    return {"contributors": people.list_contributors(conn, a["id"])}
+
+
+@router.delete("/{slug}/contributors/{contributor_id}")
+def delete_contributor(slug: str, contributor_id: int, conn: Connection = Depends(get_conn)):
+    """팀원을 분석에서 뺀다 (점수·차트·표에서 제외). '세팅 초기화'(reset)로 되돌릴 수 있다."""
+    a = _get_analysis(conn, slug)
+    _require_ready(conn, a)
+    try:
+        people.delete_contributor(conn, a["id"], contributor_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return {"contributors": people.list_contributors(conn, a["id"])}
 
 

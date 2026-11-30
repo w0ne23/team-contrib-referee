@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { getActivity, getAnalysis, getContributors, getScore, getWeekly } from './api.js'
 import ActivityTable from './ActivityTable.jsx'
 import ScoreSection from './ScoreSection.jsx'
+import RankCards from './RankCards.jsx'
+import { SummaryTiles } from './Summary.jsx'
 import PeoplePanel from './PeoplePanel.jsx'
 import { MAX_SERIES, OTHER_LABEL, SERIES } from './palette.js'
 import WeeklyChart from './WeeklyChart.jsx'
@@ -18,6 +20,17 @@ const RANGES = [
 ]
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0)
+
+const TABS = [
+  { key: 'verdict', label: '기여도 판정' },
+  { key: 'weekly', label: '주간 활동' },
+  { key: 'activity', label: '활동 요약' },
+  { key: 'people', label: '팀원 묶기' },
+]
+const tabFromHash = () => {
+  const k = window.location.hash.slice(1)
+  return TABS.some((t) => t.key === k) ? k : 'verdict'
+}
 
 // 총 커밋 순으로 색을 고정. 8명을 넘으면 상위 7명 + "기타"
 function assignSeries(members) {
@@ -49,6 +62,34 @@ export default function AnalysisPage({ slug }) {
   const [metric, setMetric] = useState('commits')
   const [range, setRange] = useState('all')
   const [copied, setCopied] = useState(false)
+  const [tab, setTabState] = useState(tabFromHash)
+
+  // 탭을 주소(#weekly 등)에 남겨서, 링크를 공유하면 같은 탭이 열리게 한다
+  const setTab = (key) => {
+    setTabState(key)
+    window.history.replaceState(null, '', key === 'verdict' ? window.location.pathname : `#${key}`)
+    // 아래로 스크롤한 상태에서 탭을 바꾸면 새 탭의 맨 위부터 보이게
+    const tabs = document.querySelector('.tabs')
+    if (tabs) {
+      const top = tabs.getBoundingClientRect().top + window.scrollY - 57
+      if (window.scrollY > top) window.scrollTo({ top, behavior: 'instant' })
+    }
+  }
+  // 주소창에서 #people 처럼 직접 바꾸거나 같은 페이지 안의 링크로 이동했을 때도 탭을 맞춘다
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  const onTabKey = (e) => {
+    const i = TABS.findIndex((t) => t.key === tab)
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null
+    if (next == null) return
+    const t = TABS[(next + TABS.length) % TABS.length]
+    setTab(t.key)
+    document.getElementById(`tab-${t.key}`)?.focus()
+  }
 
   // 수집 완료 후(또는 팀원 묶기 변경 후) 차트·요약·팀원을 함께 다시 불러온다
   const loadResults = async () => {
@@ -90,6 +131,11 @@ export default function AnalysisPage({ slug }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
+  useEffect(() => {
+    if (info?.repo) document.title = `${info.repo.owner}/${info.repo.name} · Team Contrib Referee`
+    return () => { document.title = 'Team Contrib Referee' }
+  }, [info?.repo])
+
   const series = useMemo(() => (weekly ? assignSeries(weekly.members) : []), [weekly])
 
   const view = useMemo(() => {
@@ -123,6 +169,69 @@ export default function AnalysisPage({ slug }) {
   if (!info) return <section className="panel"><p className="muted">불러오는 중…</p></section>
 
   const { repo, job } = info
+  const ready = info.status === 'ready' && score && activity && contributors
+
+  const weeklyBlock = (
+    <>
+        {weekly && !view && <p className="muted">이 레포에는 아직 커밋 기록이 없습니다.</p>}
+
+        {view && (
+          <>
+            <div className="controls" role="toolbar" aria-label="차트 설정">
+              <div className="segmented" role="group" aria-label="지표">
+                {Object.entries(METRICS).map(([k, m]) => (
+                  <button key={k} aria-pressed={metric === k} onClick={() => setMetric(k)}>{m.label}</button>
+                ))}
+              </div>
+              <div className="segmented" role="group" aria-label="기간">
+                {RANGES.map((r) => (
+                  <button key={r.key} aria-pressed={range === r.key} onClick={() => setRange(r.key)}>{r.label}</button>
+                ))}
+              </div>
+            </div>
+
+            <h2 className="chart-title">팀원별 주간 {METRICS[metric].label}</h2>
+            <WeeklyChart weeks={view.weeks} series={view.rows} unit={METRICS[metric].unit} />
+
+            <div className="table-scroll">
+            <table className="summary">
+              <caption>선택한 기간의 팀원별 합계 (총 커밋 순)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">팀원</th>
+                  <th scope="col" className="num">커밋</th>
+                  <th scope="col" className="num">커밋 비중</th>
+                  <th scope="col" className="num">변경 줄</th>
+                  <th scope="col" className="num">줄 비중</th>
+                  <th scope="col" className="num">활동한 주</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.rows.map((r) => (
+                  <tr key={r.label}>
+                    <th scope="row">
+                      <span className="swatch" style={{ '--c-light': r.color.light, '--c-dark': r.color.dark }} aria-hidden="true" />
+                      {r.avatar_url && <img src={`${r.avatar_url}&s=48`} alt="" className="avatar" />}
+                      {r.label}
+                    </th>
+                    <td className="num">{r.totalCommits.toLocaleString()}</td>
+                    <td className="num">{((r.totalCommits / view.teamCommits) * 100).toFixed(1)}%</td>
+                    <td className="num">{r.totalLines.toLocaleString()}</td>
+                    <td className="num">{((r.totalLines / view.teamLines) * 100).toFixed(1)}%</td>
+                    <td className="num">{r.activeWeeks} / {view.weeks.length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+            <p className="muted small note">
+              주간 통계는 GitHub가 계산한 기본 브랜치 기준 값이라 lock 파일이나 빌드 결과물의 변경 줄도 포함됩니다.
+              기여도 판정 탭의 코드 지표는 이런 파일을 제외하고 계산합니다.
+            </p>
+          </>
+        )}
+    </>
+  )
 
   return (
     <section className="panel">
@@ -152,69 +261,44 @@ export default function AnalysisPage({ slug }) {
         <p className="error" role="alert">수집에 실패했습니다. {job?.error}</p>
       )}
 
-      {score && <ScoreSection slug={slug} score={score} onSettingsSaved={async () => setScore(await getScore(slug))} />}
+      {!ready && weekly && weeklyBlock}
 
-      {weekly && score && <h2 className="section-title section-gap">주간 활동</h2>}
-      {weekly && !view && <p className="muted">이 레포에는 아직 커밋 기록이 없습니다.</p>}
-
-      {view && (
+      {ready && (
         <>
-          <div className="controls" role="toolbar" aria-label="차트 설정">
-            <div className="segmented" role="group" aria-label="지표">
-              {Object.entries(METRICS).map(([k, m]) => (
-                <button key={k} aria-pressed={metric === k} onClick={() => setMetric(k)}>{m.label}</button>
-              ))}
-            </div>
-            <div className="segmented" role="group" aria-label="기간">
-              {RANGES.map((r) => (
-                <button key={r.key} aria-pressed={range === r.key} onClick={() => setRange(r.key)}>{r.label}</button>
-              ))}
-            </div>
+          <div className="tabs" role="tablist" aria-label="결과 보기" onKeyDown={onTabKey}>
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                id={`tab-${t.key}`}
+                role="tab"
+                aria-selected={tab === t.key}
+                aria-controls={`panel-${t.key}`}
+                tabIndex={tab === t.key ? 0 : -1}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
-          <h2 className="chart-title">팀원별 주간 {METRICS[metric].label}</h2>
-          <WeeklyChart weeks={view.weeks} series={view.rows} unit={METRICS[metric].unit} />
-
-          <div className="table-scroll">
-          <table className="summary">
-            <caption>선택한 기간의 팀원별 합계 (총 커밋 순)</caption>
-            <thead>
-              <tr>
-                <th scope="col">팀원</th>
-                <th scope="col" className="num">커밋</th>
-                <th scope="col" className="num">커밋 비중</th>
-                <th scope="col" className="num">변경 줄</th>
-                <th scope="col" className="num">줄 비중</th>
-                <th scope="col" className="num">활동한 주</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.rows.map((r) => (
-                <tr key={r.label}>
-                  <th scope="row">
-                    <span className="swatch" style={{ '--c-light': r.color.light, '--c-dark': r.color.dark }} aria-hidden="true" />
-                    {r.avatar_url && <img src={`${r.avatar_url}&s=48`} alt="" className="avatar" />}
-                    {r.label}
-                  </th>
-                  <td className="num">{r.totalCommits.toLocaleString()}</td>
-                  <td className="num">{((r.totalCommits / view.teamCommits) * 100).toFixed(1)}%</td>
-                  <td className="num">{r.totalLines.toLocaleString()}</td>
-                  <td className="num">{((r.totalLines / view.teamLines) * 100).toFixed(1)}%</td>
-                  <td className="num">{r.activeWeeks} / {view.weeks.length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="tab-panel">
+            {tab === 'verdict' && (
+              <>
+                <RankCards score={score} />
+                <ScoreSection slug={slug} score={score} onSettingsSaved={async () => setScore(await getScore(slug))} />
+              </>
+            )}
+            {tab === 'weekly' && weeklyBlock}
+            {tab === 'activity' && (
+              <>
+                <SummaryTiles score={score} activity={activity} />
+                <ActivityTable activity={activity} />
+              </>
+            )}
+            {tab === 'people' && <PeoplePanel slug={slug} contributors={contributors} onChanged={loadResults} />}
           </div>
-          <p className="muted small note">
-            주간 통계는 GitHub가 계산한 기본 브랜치 기준 값입니다. 변경 줄 수에는 lock 파일이나 빌드 결과물도 포함될 수 있어,
-            파일 제외 규칙과 기여도 점수는 다음 단계에서 추가됩니다. 결과는 참고 지표이며 최종 판단은 팀이 합니다.
-          </p>
         </>
       )}
-
-      {activity && <ActivityTable activity={activity} />}
-      {contributors && <PeoplePanel slug={slug} contributors={contributors} onChanged={loadResults} />}
     </section>
   )
 }
