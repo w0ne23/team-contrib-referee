@@ -119,3 +119,34 @@ button.link { background: none; border: 0; padding: 0; color: var(--text); font-
 .rename { display: flex; gap: 6px; }
 .rename input { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--page); color: var(--text); }
 .aliases { list-style: none; margin: 8px 0 0 32px; padding: 0; font-size: 13px; display: grid; gap: 2px; }
+
+/* 기여도 점수 */
+.section-title { font-size: 20px; margin: 0; }
+.section-gap { margin-top: 48px; }
+.score-block { margin-top: 28px; }
+.score-block .chart-box { margin-top: 16px; }
+.summary td.strong { font-weight: 700; }
+.summary td.flags { display: flex; flex-wrap: wrap; gap: 4px; white-space: nowrap; }
+.flag {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+  font-size: 12px; color: var(--text); border: 1px solid var(--line); background: var(--surface);
+}
+.flag-warn > span[aria-hidden] { color: #c98500; }
+.flag-info > span[aria-hidden] { color: var(--accent); }
+
+.settings {
+  display: grid; gap: 16px; margin-top: 16px; padding: 16px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line);
+}
+.settings fieldset { border: 0; padding: 0; margin: 0; }
+.settings legend { font-weight: 600; margin-bottom: 8px; }
+.weight-row { display: grid; grid-template-columns: 64px 1fr 48px; align-items: center; gap: 12px; padding: 2px 0; }
+.weight-row input { accent-color: var(--accent); }
+.weight-val { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.period { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.period input, .settings textarea {
+  font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--page); color: var(--text);
+}
+.settings textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 8px; }

@@ -4,20 +4,20 @@ import json
 import secrets
 import string
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
-from . import github, people
+from . import github, people, scoring
 from .collectors import STAGE_NAMES
 from .db import get_conn
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
 
-DEFAULT_WEIGHTS = {"code": 40, "pr": 20, "review": 15, "consistency": 15, "issue": 10}
+DEFAULT_WEIGHTS = scoring.DEFAULT_WEIGHTS
 FRESH_FOR = timedelta(minutes=10)   # 이 시간 안에 수집을 마친 레포는 다시 수집하지 않는다
 _SLUG_CHARS = string.ascii_lowercase + string.digits
 
@@ -42,6 +42,13 @@ class MergeBody(BaseModel):
 
 class RenameBody(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=100)
+
+
+class SettingsBody(BaseModel):
+    weights: dict[str, int]
+    period_start: date | None = None
+    period_end: date | None = None
+    exclude_patterns: list[str] = Field(default_factory=list, max_length=100)
 
 
 # ---------------------------------------------------------------- 공통
@@ -149,8 +156,12 @@ def create_analysis(body: CreateAnalysis, conn: Connection = Depends(get_conn)):
         text("INSERT INTO analyses (repo_id, public_slug, weights, status) VALUES (:r, :s, :w, :st)"),
         {"r": repo_id, "s": slug, "w": json.dumps(DEFAULT_WEIGHTS), "st": status},
     )
+    analysis_id = conn.execute(text("SELECT LAST_INSERT_ID()")).scalar_one()
+    conn.execute(
+        text("INSERT INTO exclude_rules (analysis_id, pattern) VALUES (:a, :p)"),
+        [{"a": analysis_id, "p": p} for p in scoring.DEFAULT_EXCLUDES],
+    )
     if status == "ready":   # 최근 수집 데이터를 재사용하는 경우 팀원 묶음도 바로 만든다
-        analysis_id = conn.execute(text("SELECT LAST_INSERT_ID()")).scalar_one()
         people.build_contributors(conn, analysis_id, repo_id)
     return {"slug": slug, "status": status, "repo": {"owner": owner, "name": name}}
 
@@ -379,4 +390,181 @@ def get_activity(slug: str, conn: Connection = Depends(get_conn)):
             "commits_total": int(details["total"] or 0),
             "commits_with_lines": int(details["fetched"] or 0),
         },
+    }
+
+
+# ---------------------------------------------------------------- 설정 (가중치, 기간, 파일 제외)
+
+def _load_settings(conn: Connection, analysis_id: int) -> dict:
+    row = conn.execute(
+        text("SELECT weights, period_start, period_end FROM analyses WHERE id = :a"), {"a": analysis_id}
+    ).mappings().first()
+    patterns = conn.execute(
+        text("SELECT pattern FROM exclude_rules WHERE analysis_id = :a ORDER BY id"), {"a": analysis_id}
+    ).scalars().all()
+    weights = row["weights"]
+    return {
+        "weights": json.loads(weights) if isinstance(weights, str) else weights,
+        "period_start": row["period_start"],
+        "period_end": row["period_end"],
+        "exclude_patterns": list(patterns),
+    }
+
+
+@router.get("/{slug}/settings")
+def get_settings_(slug: str, conn: Connection = Depends(get_conn)):
+    a = _get_analysis(conn, slug)
+    return {**_load_settings(conn, a["id"]), "defaults": {
+        "weights": scoring.DEFAULT_WEIGHTS, "exclude_patterns": scoring.DEFAULT_EXCLUDES,
+    }}
+
+
+@router.put("/{slug}/settings")
+def put_settings(slug: str, body: SettingsBody, conn: Connection = Depends(get_conn)):
+    a = _get_analysis(conn, slug)
+    unknown = set(body.weights) - set(scoring.METRICS)
+    if unknown:
+        raise HTTPException(400, f"알 수 없는 지표: {', '.join(sorted(unknown))}")
+    if any(v < 0 or v > 100 for v in body.weights.values()):
+        raise HTTPException(400, "가중치는 0~100 사이여야 합니다.")
+    if sum(body.weights.values()) <= 0:
+        raise HTTPException(400, "가중치를 하나 이상 0보다 크게 설정해 주세요.")
+    if body.period_start and body.period_end and body.period_start > body.period_end:
+        raise HTTPException(400, "기간 시작일이 종료일보다 늦습니다.")
+    patterns = []
+    for p in body.exclude_patterns:
+        p = p.strip()
+        if p and p not in patterns:
+            if len(p) > 200:
+                raise HTTPException(400, "제외 패턴은 200자 이하여야 합니다.")
+            patterns.append(p)
+
+    weights = {m: body.weights.get(m, 0) for m in scoring.METRICS}
+    conn.execute(
+        text("UPDATE analyses SET weights = :w, period_start = :s, period_end = :e WHERE id = :a"),
+        {"w": json.dumps(weights), "s": body.period_start, "e": body.period_end, "a": a["id"]},
+    )
+    conn.execute(text("DELETE FROM exclude_rules WHERE analysis_id = :a"), {"a": a["id"]})
+    if patterns:
+        conn.execute(
+            text("INSERT INTO exclude_rules (analysis_id, pattern) VALUES (:a, :p)"),
+            [{"a": a["id"], "p": p} for p in patterns],
+        )
+    return _load_settings(conn, a["id"])
+
+
+# ---------------------------------------------------------------- 기여도 점수
+
+def _in_period(dt: datetime | None, start: date, end: date) -> bool:
+    return dt is not None and start <= dt.date() <= end
+
+
+@router.get("/{slug}/score")
+def get_score(slug: str, conn: Connection = Depends(get_conn)):
+    """설정(가중치·기간·제외 규칙)에 따라 기여도 점수를 계산하고 analysis_results에 저장한다."""
+    a = _get_analysis(conn, slug)
+    _require_ready(conn, a)
+    repo_id, settings = a["repo_id"], _load_settings(conn, a["id"])
+
+    contributors = people.list_contributors(conn, a["id"])
+    by_identity = {i["id"]: c["id"] for c in contributors for i in c["identities"]}
+    by_login = {i["github_login"].lower(): c["id"] for c in contributors for i in c["identities"] if i["github_login"]}
+
+    commits = conn.execute(
+        text("SELECT sha, identity_id, committed_at, detail_fetched FROM commits WHERE repo_id = :r AND is_merge = FALSE"),
+        {"r": repo_id},
+    ).mappings().all()
+
+    # 기간을 정하지 않았으면 팀의 첫 커밋 ~ 마지막 커밋
+    dates = [c["committed_at"].date() for c in commits]
+    start = settings["period_start"] or (min(dates) if dates else date.today())
+    end = settings["period_end"] or (max(dates) if dates else date.today())
+
+    files = defaultdict(list)
+    for f in conn.execute(
+        text("SELECT sha, path, additions, deletions FROM commit_files WHERE repo_id = :r"), {"r": repo_id}
+    ):
+        files[f.sha].append((f.path, f.additions, f.deletions))
+
+    inputs = {
+        c["id"]: scoring.MemberInput(
+            id=c["id"], name=c["display_name"], unlinked=any(not i["linked"] for i in c["identities"])
+        )
+        for c in contributors
+    }
+    in_period = 0
+    for c in commits:
+        m = inputs.get(by_identity.get(c["identity_id"]))
+        if m is None or not _in_period(c["committed_at"], start, end):
+            continue
+        in_period += 1
+        m.commit_dates.append(c["committed_at"].date())
+        m.code_lines += scoring.effective_lines(files.get(c["sha"], []), settings["exclude_patterns"])
+
+    pr_author = {}
+    for p in conn.execute(
+        text("SELECT number, author_login, merged_at FROM pull_requests WHERE repo_id = :r"), {"r": repo_id}
+    ):
+        pr_author[p.number] = (p.author_login or "").lower()
+        m = inputs.get(by_login.get(pr_author[p.number]))
+        if m and _in_period(p.merged_at, start, end):
+            m.merged_prs += 1
+
+    for rv in conn.execute(
+        text("SELECT pr_number, reviewer_login, submitted_at FROM reviews WHERE repo_id = :r AND state <> 'PENDING'"),
+        {"r": repo_id},
+    ):
+        login = (rv.reviewer_login or "").lower()
+        m = inputs.get(by_login.get(login))
+        if m and pr_author.get(rv.pr_number) != login and _in_period(rv.submitted_at, start, end):
+            m.reviews += 1
+
+    for cm in conn.execute(
+        text("SELECT author_login, created_at FROM comments WHERE repo_id = :r AND kind = 'review_code'"), {"r": repo_id}
+    ):
+        m = inputs.get(by_login.get((cm.author_login or "").lower()))
+        if m and _in_period(cm.created_at, start, end):
+            m.review_comments += 1
+
+    for i in conn.execute(
+        text("SELECT author_login, closed_by, created_at, closed_at FROM issues WHERE repo_id = :r"), {"r": repo_id}
+    ):
+        if (m := inputs.get(by_login.get((i.author_login or "").lower()))) and _in_period(i.created_at, start, end):
+            m.issues_opened += 1
+        if (m := inputs.get(by_login.get((i.closed_by or "").lower()))) and _in_period(i.closed_at, start, end):
+            m.issues_closed += 1
+
+    try:
+        result = scoring.compute(list(inputs.values()), settings["weights"], start, end)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    # 결과 저장 (다른 화면·내보내기에서 재사용)
+    conn.execute(text("DELETE FROM analysis_results WHERE analysis_id = :a"), {"a": a["id"]})
+    for r in result["members"]:
+        conn.execute(
+            text(
+                """
+                INSERT INTO analysis_results (analysis_id, contributor_id, metrics, shares, score, flags)
+                VALUES (:a, :c, :m, :s, :sc, :f)
+                """
+            ),
+            {"a": a["id"], "c": r.id, "m": json.dumps(r.values), "s": json.dumps(r.shares),
+             "sc": r.score if r.score is not None else 0, "f": json.dumps(r.flags)},
+        )
+
+    avatars = {c["id"]: c["avatar_url"] for c in contributors}
+    fetched = sum(1 for c in commits if c["detail_fetched"])
+    return {
+        "members": [
+            {"id": r.id, "display_name": r.name, "avatar_url": avatars.get(r.id), "score": r.score,
+             "values": r.values, "shares": r.shares, "flags": r.flags}
+            for r in result["members"]
+        ],
+        "weights": settings["weights"],
+        "weights_used": result["weights_used"],
+        "weights_dropped": result["weights_dropped"],
+        "period": {"start": start.isoformat(), "end": end.isoformat(), "weeks": result["total_weeks"],
+                   "custom": bool(settings["period_start"] or settings["period_end"])},
+        "coverage": {"commits_in_period": in_period, "commits_total": len(commits), "commits_with_lines": fetched},
     }

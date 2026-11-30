@@ -35,5 +35,12 @@ export const renameContributor = (slug, id, displayName) =>
     body: JSON.stringify({ display_name: displayName }),
   })
 
+export const getScore = (slug) => request(`/api/analyses/${slug}/score`)
+
+export const getSettings = (slug) => request(`/api/analyses/${slug}/settings`)
+
+export const putSettings = (slug, settings) =>
+  request(`/api/analyses/${slug}/settings`, { method: 'PUT', body: JSON.stringify(settings) })
+
 export const resetContributors = (slug) =>
   request(`/api/analyses/${slug}/contributors/reset`, { method: 'POST' })
